@@ -66,7 +66,7 @@ app/src/main/aidl/.../shizuku/IShellService.aidl
 ## 白名单语义与安全边界
 
 - **白名单 = 允许读写的应用名单**:`enabled=true` 时,「范围内」且不在白名单中的应用 → `ignore`;白名单内 → `default`
-- **范围(scope)= 用户安装的应用**:排除 `FLAG_SYSTEM` 和 `FLAG_UPDATED_SYSTEM_APP`,系统应用完全不动
+- **范围(scope)= 用户安装的应用 + 预装但被更新过的应用**(`SYSTEM` 且带 `UPDATED_SYSTEM_APP`,如 Chrome/GMS/YouTube/Photos 等——Pixel 上大多数常用 Google 应用属于此类);仅**纯系统应用**(`FLAG_SYSTEM` 且未更新,如 Settings/SystemUI)排除
 - **受保护应用(永不拦截)**:
   - 本应用自身
   - 默认输入法(`Settings.Secure.DEFAULT_INPUT_METHOD`)——拦截它会导致全机粘贴瘫痪

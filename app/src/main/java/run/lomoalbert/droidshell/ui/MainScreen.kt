@@ -99,8 +99,8 @@ fun MainScreen(viewModel: MainViewModel) {
                     Switch(checked = policy.enabled, onCheckedChange = viewModel::setEnabled)
                 }
                 Text(
-                    "启用后,名单外的用户应用将被静默拦截剪贴板读写;" +
-                        "系统应用、输入法、自动填充与本应用永不拦截。",
+                    "启用后,名单外的应用(含预装但已更新的应用,如 Chrome)将被静默拦截剪贴板读写;" +
+                        "纯系统应用、输入法、自动填充与本应用永不拦截。",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(12.dp))

@@ -11,7 +11,7 @@ import android.provider.Settings
 data class AppEntry(
     val packageName: String,
     val label: String,
-    /** 预装/被更新系统应用:不在本工具管理范围内 */
+    /** 纯系统应用(预装且从未被更新):不在本工具管理范围内 */
     val isSystem: Boolean,
     /** 受保护应用(本应用/输入法/自动填充/内容抓取):永不拦截 */
     val isProtected: Boolean,
@@ -55,11 +55,14 @@ object AppRepository {
         return pm.getInstalledPackages(0).mapNotNull { pkg ->
             val ai = pkg.applicationInfo ?: return@mapNotNull null
             val flags = ai.flags
+            // “预装但被更新过”的应用(Chrome/GMS/YouTube 等,SYSTEM + UPDATED_SYSTEM_APP)
+            // 本质上就是普通应用,纳入管理;只有从未更新的纯系统应用才排除
+            val isPureSystem = flags and ApplicationInfo.FLAG_SYSTEM != 0 &&
+                flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP == 0
             AppEntry(
                 packageName = pkg.packageName,
                 label = ai.loadLabel(pm).toString(),
-                isSystem = flags and
-                    (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
+                isSystem = isPureSystem,
                 isProtected = pkg.packageName in protectedPackages,
             )
         }.sortedWith(compareBy({ !it.inScope }, { it.label.lowercase() }))
