@@ -1,0 +1,131 @@
+# QWEN.md — droidshell
+
+## 项目概览
+
+**DroidShell**:一个基于 Shizuku 的 Android 应用,用「白名单」方式管理各应用的剪贴板读/写权限。
+
+- 语言/UI:Kotlin + Jetpack Compose(Material3)
+- 包名 / namespace:`run.lomoalbert.droidshell`
+- minSdk 29(Android 10)· targetSdk 36 · compileSdk 37 + compileSdkMinor 2
+- 关键依赖:Shizuku API 13.1.5(`dev.rikka.shizuku:api` / `provider`)
+
+## 核心机制(已对照 AOSP 源码核实)
+
+剪贴板权限控制走 **appops**,不是 hook:
+
+1. `AppOpsManager` 中存在 `OP_READ_CLIPBOARD`(`OPSTR_READ_CLIPBOARD = "android:read_clipboard"`)与 `OP_WRITE_CLIPBOARD`,默认 mode 均为 `MODE_ALLOWED`,Android 9 起各版本均有。
+2. `ClipboardService.clipboardAccessAllowed()` 的最后一道门禁(`frameworks/base/services/core/java/com/android/server/clipboard/ClipboardService.java`):
+   ```java
+   return appOpsResult == AppOpsManager.MODE_ALLOWED;
+   ```
+   - 设为 `ignore`(或 `deny`/`error`)后:**读**返回 `null`(静默),**写**被静默丢弃(`setPrimaryClip` 直接 return,不抛异常),`hasPrimaryClip` 返回 `false`
+   - 门禁位于焦点/IME/自动填充豁免检查**之后**,因此即使 App 在前台也会被拦
+3. shell(uid 2000)可设置 appop(`adb shell appops set` 标准能力),无需 root。Shizuku 以 shell/root 身份运行 → 等价可行。mode 持久化在 `appops.xml`,**重启后仍生效**。
+4. **CLI 语法**:`appops set <精确包名> READ_CLIPBOARD ignore|default`
+   - 不支持通配符,也没有 `package:` 前缀(`package:com.xxx` 是 `pm list packages` 的**输出**格式,不能反向用作输入)
+   - 只接受精确包名或 `--uid <uid>`
+5. **新装应用默认 mode=ALLOWED**,不补规则就会绕过白名单 → `PackageChangeReceiver` 监听 `PACKAGE_ADDED/REMOVED/REPLACED` 重新下发。
+
+## Shizuku 接入要点(踩过的坑)
+
+- **`Shizuku.newProcess` 在 13.1.5 中已是 private**(javap 验证),官方唯一路径是 **UserService + AIDL**。
+- AIDL:`app/src/main/aidl/.../shizuku/IShellService.aidl`
+  - `void destroy() = 16777114;` 是 Shizuku 服务器保留的事务码,**勿改勿复用**
+  - `String exec(String command) = 1;` 在 shell/root 进程中 `sh -c` 执行,返回 `exit=<code>\n<输出>`
+- `ShellService`(继承 `IShellService.Stub()`):
+  - **不要**在 AndroidManifest 中声明 `<service>`,Shizuku 服务器按类名直接加载(与官方 demo 一致)
+  - 必须由 R8 保留:`proguard-rules.pro` 已加 keep 规则
+- Manifest 必需:`ShizukuProvider` 声明(`authorities="${applicationId}.shizuku"`, `permission=INTERACT_ACROSS_USERS_FULL`)
+- 权限流程:`Shizuku.checkSelfPermission() == PERMISSION_GRANTED` → 否则 `Shizuku.requestPermission(code)` + 监听 `OnRequestPermissionResultListener`
+- 状态判断顺序:`!Shizuku.pingBinder()` → `Shizuku.isPreV11()` → `checkSelfPermission()` → `Shizuku.getUid()`(0 = root,2000 = adb)
+- Shizuku API 13.1.0+ 要求:**minSdk ≥ 23 时必须启用 coreLibraryDesugaring**(已在 `app/build.gradle.kts` 配好)
+
+## 项目结构
+
+```
+app/src/main/java/run/lomoalbert/droidshell/
+├── MainActivity.kt                  # Compose 入口,挂 MainScreen
+├── ui/
+│   ├── MainViewModel.kt             # 状态(应用列表/策略/Shizuku 状态)+ Shizuku 监听器生命周期
+│   └── MainScreen.kt                # 单页 UI:状态卡片、总开关、搜索、应用列表、应用规则按钮
+├── shizuku/
+│   ├── ShellService.kt              # UserService 实现(在 Shizuku 进程内执行 sh -c)
+│   └── ShizukuClient.kt             # 状态/授权/绑定 UserService/执行命令
+├── policy/
+│   ├── Policy.kt                    # 策略模型(enabled + whitelist)
+│   ├── PolicyStore.kt               # filesDir/policy.json 持久化
+│   ├── AppRepository.kt             # 枚举已安装应用 + 系统/受保护标记
+│   ├── ClipboardPolicy.kt           # 由策略生成 appops 脚本
+│   └── PolicyApplier.kt             # 加载→枚举→生成→执行→汇总(UI 与广播共用)
+└── receiver/
+    └── PackageChangeReceiver.kt     # 包变更时重新下发白名单
+app/src/main/aidl/.../shizuku/IShellService.aidl
+```
+
+## 白名单语义与安全边界
+
+- **白名单 = 允许读写的应用名单**:`enabled=true` 时,「范围内」且不在白名单中的应用 → `ignore`;白名单内 → `default`
+- **范围(scope)= 用户安装的应用**:排除 `FLAG_SYSTEM` 和 `FLAG_UPDATED_SYSTEM_APP`,系统应用完全不动
+- **受保护应用(永不拦截)**:
+  - 本应用自身
+  - 默认输入法(`Settings.Secure.DEFAULT_INPUT_METHOD`)——拦截它会导致全机粘贴瘫痪
+  - 所有提供 `android.view.InputMethod` / `android.service.autofill.AutofillService` / `android.view.contentcapture.ContentCaptureService` 服务的应用(含用户安装的第三方输入法)
+- 策略持久化:`filesDir/policy.json`,格式 `{"version":1,"enabled":true,"whitelist":[...]}`;损坏时回退默认策略
+- Manifest 声明 `QUERY_ALL_PACKAGES`(枚举全部应用供白名单 UI 使用;侧载工具可接受,上架 Google Play 需重新评估)
+
+## 构建与运行
+
+```bash
+./gradlew :app:assembleDebug        # 已验证构建成功,产物 app/build/outputs/apk/debug/app-debug.apk
+```
+
+- **本机环境**:JDK 27(仅 java-27-openjdk)、Android SDK 位于 `~/Android/Sdk`(已装 platforms;android-35/36/37.2, build-tools 34/35/36)、Gradle 9.9.4(wrapper)
+- **网络**:本网络 GitHub 不可达,`gradle/wrapper/gradle-wrapper.properties` 的 `distributionUrl` 已指向腾讯镜像 `https://mirrors.cloud.tencent.com/gradle/gradle-9.9.4-bin.zip`;`dl.google.com` 与 `repo1.maven.org` 可直连,`settings.gradle.kts` 用 `google()` + `mavenCentral()` 即可
+- `local.properties`(已 gitignore)含 `sdk.dir=/home/lomoalbert/Android/Sdk`
+- **尚未在真机验证**:本机无已连接设备。首个验证重点是:UserService 绑定、`ShellService.exec` 中 `ProcessBuilder("sh", "-c", ...)` 是否正常、`appops set` 生效及用 `appops get <pkg> READ_CLIPBOARD` 回读
+
+## 版本与 AGP 9 注意事项
+
+| 组件 | 版本 |
+|---|---|
+| AGP | 9.5.3 |
+| Gradle | 9.9.4 |
+| Kotlin (KGP) | 2.5.0 |
+| Compose BOM | 2026.12.00 |
+| Compose compiler plugin | 2.5.0(`org.jetbrains.kotlin.plugin.compose`) |
+| activity-compose | 1.13.1 |
+| lifecycle | 2.11.1 |
+| coroutines | 1.11.0 |
+| desugar_jdk_libs | 2.1.5 |
+
+**AGP 9 退出的两个开关**(`gradle.properties`,每次构建会有 deprecation 警告,属预期):
+
+```properties
+android.builtInKotlin=false   # 用经典 KGP,不用 AGP 内置 Kotlin
+android.newDsl=false          # 用传统 android {} DSL,不用新 DSL
+```
+
+- 这两个开关**将在 AGP 10 移除**,届时必须迁移到内置 Kotlin / 新 DSL(相关文档:developer.android.com AGP 9 release notes)
+- 构建时会出现弃用警告(`'fun Project.android(...)' is deprecated` 与 KGP plugin 警告),可用 `android.sync.suppressAgpWarnings=DEPRECATED_DSL` 静默,但保留警告有迁移提示作用
+- **compileSdk 需要次版本写法**:Compose BOM 2026.12(ui 1.13.1)要求 compileSdk ≥ 37.1;AGP 9 DSL 写法为:
+  ```kotlin
+  compileSdk = 37
+  compileSdkMinor = 2
+  ```
+  对应平台包 `platforms;android-37.2`(`sdkmanager` 安装)
+
+## 已知限制 / TODO
+
+- [ ] 真机验证(见上);优先补 `appops get` 回读校验 UI 显示
+- [ ] 多用户/工作资料/应用分身的 appops 需按 `--user` 分别处理(当前只作用于当前用户)
+- [ ] 未实现 UserService `unbindUserService` 生命周期管理(目前每处 apply 新建 `ShizukuClient` 绑定连接)
+- [ ] 应用规则时逐条 appops 命令失败时无逐条结果(只做了输出行启发式匹配)
+- [ ] UI 文案中文硬编码在 `MainScreen.kt`(有 TODO 注释),未迁移 strings.xml / i18n
+- [ ] 图标用系统默认 `sym_def_app_icon`,release 仍是 `isMinifyEnabled=false`(启用 R8 时确认 proguard keep 规则)
+- [ ] `PolicyStore.save` 在调用方线程同步写文件(文件很小,暂可接受)
+
+## 编码约定
+
+- 代码注释用中文;Kotlin 4 空格缩进;Compose 纯函数式 UI,状态集中 `MainViewModel`
+- 与用户交流使用简体中文
+- 改动后跑 `./gradlew :app:assembleDebug` 验证;APK 产出在 `app/build/outputs/apk/debug/`
