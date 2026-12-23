@@ -9,7 +9,7 @@ import run.lomoalbert.clipguard.shizuku.ShizukuClient
  * 应用白名单策略:加载策略 → 枚举应用 → 回读实际状态 → 仅对待生效应用生成脚本 → 经 Shizuku 执行 → 汇总输出。
  * UI(MainViewModel)与包变更广播(PackageChangeReceiver)共用此入口。
  *
- * 优化:不再每次对全部范围内应用下发 2N 条 appops 命令,
+ * 优化:不再每次对全部范围内应用逐一下发 READ_CLIPBOARD 命令,
  * 先回读实际 appop 模式,只对"期望状态 ≠ 实际状态"的应用下发。
  */
 object PolicyApplier {
