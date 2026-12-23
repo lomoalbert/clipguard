@@ -1,4 +1,4 @@
-package run.lomoalbert.droidshell.policy
+package run.lomoalbert.clipguard.policy
 
 /**
  * 白名单策略模型。

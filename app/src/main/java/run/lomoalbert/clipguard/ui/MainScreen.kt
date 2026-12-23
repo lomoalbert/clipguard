@@ -1,4 +1,4 @@
-package run.lomoalbert.droidshell.ui
+package run.lomoalbert.clipguard.ui
 
 // TODO: 界面文案目前硬编码为中文,后续迁移到 res/values*/strings.xml 以支持 i18n
 import androidx.compose.foundation.horizontalScroll
@@ -9,15 +9,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -35,16 +44,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import run.lomoalbert.droidshell.policy.AppEntry
-import run.lomoalbert.droidshell.shizuku.ShizukuState
+import run.lomoalbert.clipguard.policy.AppEntry
+import run.lomoalbert.clipguard.policy.Policy
+import run.lomoalbert.clipguard.shizuku.ShizukuState
 
 /** 预设的包名正则过滤:点选 Chip 填入过滤框,配合「全部允许/全部取消」快速批量勾选 */
 private val PRESET_FILTERS = listOf(
     "^com\\.android\\.",
     "^com\\.google\\.",
     "^android\\.",
-    "^android$",
-    "^org\\.telegram\\.",
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,6 +63,7 @@ fun MainScreen(viewModel: MainViewModel) {
     val shizukuState by viewModel.shizukuState.collectAsState()
     val applying by viewModel.applying.collectAsState()
     val log by viewModel.log.collectAsState()
+    val actualStates by viewModel.actualStates.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
 
     val filterRegex = remember(query) {
@@ -74,7 +83,20 @@ fun MainScreen(viewModel: MainViewModel) {
         }
     }
 
-    DroidShellTheme {
+    // 待生效改动:期望状态(策略)与设备实际状态不一致的应用
+    val pendingApps = remember(inScopeApps, policy, actualStates) {
+        inScopeApps.filter { app ->
+            val actual = actualStates[app.packageName]
+            actual != null &&
+                actual != ActualClipboardState.UNKNOWN &&
+                (actual == ActualClipboardState.BLOCKED) !=
+                (policy.enabled && app.packageName !in policy.whitelist)
+        }
+    }
+    val pendingCount = pendingApps.size
+    var showPendingDialog by rememberSaveable { mutableStateOf(false) }
+
+    ClipGuardTheme {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background,
@@ -86,12 +108,16 @@ fun MainScreen(viewModel: MainViewModel) {
                     .padding(16.dp),
             ) {
                 Text(
-                    "DroidShell · 剪贴板权限白名单",
+                    "ClipGuard · 剪贴板权限白名单",
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Spacer(Modifier.height(12.dp))
 
-                ShizukuStatusRow(shizukuState, viewModel::requestShizukuPermission)
+                ShizukuStatusRow(
+                    state = shizukuState,
+                    onRequestPermission = viewModel::requestShizukuPermission,
+                    onRefreshStates = viewModel::refreshActualStates,
+                )
                 Spacer(Modifier.height(12.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -175,18 +201,39 @@ fun MainScreen(viewModel: MainViewModel) {
                         AppRow(
                             app = app,
                             checked = app.packageName in policy.whitelist,
+                            actual = actualStates[app.packageName],
+                            desiredBlocked = policy.enabled &&
+                                app.packageName !in policy.whitelist,
                             onCheckedChange = { viewModel.setInWhitelist(app.packageName, it) },
                         )
                     }
                 }
 
                 Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = viewModel::applyPolicy,
-                    enabled = !applying && shizukuState is ShizukuState.Ready,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(if (applying) "正在应用…" else "应用规则")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 购物车:角标显示待生效改动数,点击弹出待生效清单
+                    BadgedBox(
+                        badge = {
+                            if (pendingCount > 0) {
+                                Badge { Text("$pendingCount") }
+                            }
+                        },
+                    ) {
+                        IconButton(onClick = { showPendingDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.ShoppingCart,
+                                contentDescription = "待生效清单",
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Button(
+                        onClick = viewModel::applyPolicy,
+                        enabled = !applying && shizukuState is ShizukuState.Ready,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(if (applying) "正在应用…" else "应用规则")
+                    }
                 }
                 log?.let {
                     Spacer(Modifier.height(8.dp))
@@ -194,11 +241,70 @@ fun MainScreen(viewModel: MainViewModel) {
                 }
             }
         }
+        if (showPendingDialog) {
+            PendingDialog(
+                pendingApps = pendingApps,
+                actualStates = actualStates,
+                policy = policy,
+                onDismiss = { showPendingDialog = false },
+            )
+        }
     }
 }
 
 @Composable
-private fun ShizukuStatusRow(state: ShizukuState, onRequestPermission: () -> Unit) {
+private fun PendingDialog(
+    pendingApps: List<AppEntry>,
+    actualStates: Map<String, ActualClipboardState>,
+    policy: Policy,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("待生效改动(${pendingApps.size})") },
+        text = {
+            if (pendingApps.isEmpty()) {
+                Text("没有待生效的改动")
+            } else {
+                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                    items(pendingApps, key = { it.packageName }) { app ->
+                        val actual = actualStates[app.packageName]
+                        val toBlocked = policy.enabled && app.packageName !in policy.whitelist
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(app.packageName, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(
+                                when {
+                                    actual == null || actual == ActualClipboardState.UNKNOWN -> "?"
+                                    actual == ActualClipboardState.BLOCKED && !toBlocked -> "拦截 → 允许"
+                                    else -> "允许 → 拦截"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
+}
+
+@Composable
+private fun ShizukuStatusRow(
+    state: ShizukuState,
+    onRequestPermission: () -> Unit,
+    onRefreshStates: () -> Unit,
+) {
     val (title, detail) = when (state) {
         is ShizukuState.Ready -> if (state.isRoot) {
             "Shizuku 已连接" to "以 root 身份运行"
@@ -220,14 +326,28 @@ private fun ShizukuStatusRow(state: ShizukuState, onRequestPermission: () -> Uni
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(detail, style = MaterialTheme.typography.bodySmall)
         }
-        if (state is ShizukuState.PermissionRequired) {
-            Button(onClick = onRequestPermission) { Text("去授权") }
+        when (state) {
+            is ShizukuState.PermissionRequired -> {
+                Button(onClick = onRequestPermission) { Text("去授权") }
+            }
+
+            is ShizukuState.Ready -> {
+                TextButton(onClick = onRefreshStates) { Text("刷新状态") }
+            }
+
+            else -> Unit
         }
     }
 }
 
 @Composable
-private fun AppRow(app: AppEntry, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun AppRow(
+    app: AppEntry,
+    checked: Boolean,
+    actual: ActualClipboardState?,
+    desiredBlocked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -239,9 +359,26 @@ private fun AppRow(app: AppEntry, checked: Boolean, onCheckedChange: (Boolean) -
             Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(app.packageName, style = MaterialTheme.typography.bodySmall)
         }
-        Text(
-            if (checked) "允许" else "拦截",
-            style = MaterialTheme.typography.labelSmall,
-        )
+        Column(horizontalAlignment = Alignment.End) {
+            // 实际状态:从设备 appop 回读,而不是勾选状态
+            Text(
+                when (actual) {
+                    ActualClipboardState.BLOCKED -> "拦截"
+                    ActualClipboardState.ALLOWED -> "允许"
+                    ActualClipboardState.UNKNOWN, null -> "—"
+                },
+                style = MaterialTheme.typography.labelSmall,
+            )
+            val pending = actual != null &&
+                actual != ActualClipboardState.UNKNOWN &&
+                (actual == ActualClipboardState.BLOCKED) != desiredBlocked
+            if (pending) {
+                Text(
+                    "待应用",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
+        }
     }
 }

@@ -1,4 +1,4 @@
-package run.lomoalbert.droidshell.policy
+package run.lomoalbert.clipguard.policy
 
 import android.content.Context
 import org.json.JSONArray

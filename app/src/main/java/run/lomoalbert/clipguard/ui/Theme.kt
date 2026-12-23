@@ -1,4 +1,4 @@
-package run.lomoalbert.droidshell.ui
+package run.lomoalbert.clipguard.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -12,7 +12,7 @@ import androidx.compose.runtime.Composable
  * 这里必须同步选择对应的 Material3 配色,否则会出现"深底黑字"的对比度问题。
  */
 @Composable
-fun DroidShellTheme(
+fun ClipGuardTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {

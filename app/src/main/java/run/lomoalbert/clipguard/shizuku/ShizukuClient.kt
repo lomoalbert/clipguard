@@ -1,10 +1,11 @@
-package run.lomoalbert.droidshell.shizuku
+package run.lomoalbert.clipguard.shizuku
 
 import android.content.ComponentName
 import android.content.Context
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,7 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import rikka.shizuku.Shizuku
-import run.lomoalbert.droidshell.BuildConfig
+import run.lomoalbert.clipguard.BuildConfig
 
 /** Shizuku 连接状态 */
 sealed interface ShizukuState {
@@ -46,10 +47,12 @@ class ShizukuClient(private val context: Context) {
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder) {
+            Log.d(TAG, "onServiceConnected: $name")
             _service.value = IShellService.Stub.asInterface(binder)
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
+            Log.d(TAG, "onServiceDisconnected: $name")
             _service.value = null
         }
     }
@@ -71,17 +74,26 @@ class ShizukuClient(private val context: Context) {
         Shizuku.requestPermission(REQUEST_CODE)
     }
 
-    private fun userServiceArgs() = Shizuku.UserServiceArgs(
-        ComponentName(context.packageName, ShellService::class.java.name),
-    ).tag("droidshell")
-        // version 变化时服务器会重启 User Service,避免加载到旧代码
-        .version(BuildConfig.VERSION_CODE)
-        .debuggable(BuildConfig.DEBUG)
+    private fun userServiceArgs(): Shizuku.UserServiceArgs {
+        // version 变化时服务器会销毁旧服务并重启,避免加载到旧代码。
+        // 用 APK 的 lastUpdateTime 而不是 VERSION_CODE:每次重装都能触发重启。
+        val lastUpdate = runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        }.getOrDefault(0L)
+        return Shizuku.UserServiceArgs(
+            ComponentName(context.packageName, ShellService::class.java.name),
+        ).tag("clipguard")
+            .processNameSuffix("service")
+            .version((lastUpdate % Int.MAX_VALUE).toInt().takeIf { it != 0 } ?: BuildConfig.VERSION_CODE)
+            .debuggable(BuildConfig.DEBUG)
+    }
 
     private fun bindIfNeeded() {
         if (_service.value != null) return
         if (!Shizuku.pingBinder()) return
-        runCatching { Shizuku.bindUserService(userServiceArgs(), connection) }
+        val result = runCatching { Shizuku.bindUserService(userServiceArgs(), connection) }
+        Log.d(TAG, "bindUserService: ${result.exceptionOrNull() ?: "ok"}")
     }
 
     /**
@@ -89,11 +101,7 @@ class ShizukuClient(private val context: Context) {
      * 服务未就绪或执行超时返回 null。
      */
     suspend fun exec(script: String, timeoutMs: Long = EXEC_TIMEOUT_MS): String? {
-        bindIfNeeded()
-        val service = withTimeoutOrNull(BIND_TIMEOUT_MS) {
-            _service.first { it != null }
-        }
-        if (service == null) return null
+        val service = awaitService() ?: return null
         return withContext(Dispatchers.IO) {
             runCatching {
                 withTimeoutOrNull(timeoutMs) { service.exec(script) }
@@ -101,7 +109,29 @@ class ShizukuClient(private val context: Context) {
         }
     }
 
+    /**
+     * 批量读取剪贴板 appop 模式:返回与输入等长的数组,
+     * 元素为 "<readMode>,<writeMode>"(AppOpsManager.MODE_* 整数值,失败为 "")。
+     * Shizuku 服务未就绪/绑定失败返回 null。
+     */
+    suspend fun clipboardModes(packages: List<String>, uids: List<Int>): Array<String>? {
+        val service = awaitService() ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                service.getClipboardModes(packages.toTypedArray(), uids.toIntArray())
+            }.getOrNull()
+        }
+    }
+
+    private suspend fun awaitService(): IShellService? {
+        bindIfNeeded()
+        return withTimeoutOrNull(BIND_TIMEOUT_MS) {
+            _service.first { it != null }
+        }
+    }
+
     private companion object {
+        const val TAG = "ClipGuard"
         const val REQUEST_CODE = 1000
         const val BIND_TIMEOUT_MS = 15_000L
         const val EXEC_TIMEOUT_MS = 60_000L

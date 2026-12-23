@@ -1,4 +1,4 @@
-package run.lomoalbert.droidshell.policy
+package run.lomoalbert.clipguard.policy
 
 import android.content.ComponentName
 import android.content.Context
@@ -11,6 +11,8 @@ import android.provider.Settings
 data class AppEntry(
     val packageName: String,
     val label: String,
+    /** 应用 uid(查询 appop 用) */
+    val uid: Int,
     /** 纯系统应用(预装且从未被更新):不在本工具管理范围内 */
     val isSystem: Boolean,
     /** 受保护应用(本应用/输入法/自动填充/内容抓取):永不拦截 */
@@ -62,6 +64,7 @@ object AppRepository {
             AppEntry(
                 packageName = pkg.packageName,
                 label = ai.loadLabel(pm).toString(),
+                uid = ai.uid,
                 isSystem = isPureSystem,
                 isProtected = pkg.packageName in protectedPackages,
             )

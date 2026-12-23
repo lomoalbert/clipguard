@@ -7,12 +7,12 @@ plugins {
 }
 
 android {
-    namespace = "run.lomoalbert.droidshell"
+    namespace = "run.lomoalbert.clipguard"
     compileSdk = 37
     compileSdkMinor = 2
 
     defaultConfig {
-        applicationId = "run.lomoalbert.droidshell"
+        applicationId = "run.lomoalbert.clipguard"
         minSdk = 29
         targetSdk = 36
         versionCode = 1
@@ -67,6 +67,7 @@ dependencies {
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
+    implementation(libs.androidx.material.icons.core)
 
     debugImplementation(libs.androidx.ui.tooling)
 }

@@ -1,4 +1,4 @@
-package run.lomoalbert.droidshell.receiver
+package run.lomoalbert.clipguard.receiver
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -10,7 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import rikka.shizuku.Shizuku
-import run.lomoalbert.droidshell.policy.PolicyApplier
+import run.lomoalbert.clipguard.policy.PolicyApplier
 
 /**
  * 安装/卸载/更新软件包时重新应用白名单。

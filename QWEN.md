@@ -1,11 +1,11 @@
-# QWEN.md — droidshell
+# QWEN.md — clipguard
 
 ## 项目概览
 
-**DroidShell**:一个基于 Shizuku 的 Android 应用,用「白名单」方式管理各应用的剪贴板读/写权限。
+**ClipGuard**:一个基于 Shizuku 的 Android 应用,用「白名单」方式管理各应用的剪贴板读/写权限。
 
 - 语言/UI:Kotlin + Jetpack Compose(Material3)
-- 包名 / namespace:`run.lomoalbert.droidshell`
+- 包名 / namespace:`run.lomoalbert.clipguard`
 - minSdk 29(Android 10)· targetSdk 36 · compileSdk 37 + compileSdkMinor 2
 - 关键依赖:Shizuku API 13.1.5(`dev.rikka.shizuku:api` / `provider`)
 
@@ -39,25 +39,30 @@
 - 权限流程:`Shizuku.checkSelfPermission() == PERMISSION_GRANTED` → 否则 `Shizuku.requestPermission(code)` + 监听 `OnRequestPermissionResultListener`
 - 状态判断顺序:`!Shizuku.pingBinder()` → `Shizuku.isPreV11()` → `checkSelfPermission()` → `Shizuku.getUid()`(0 = root,2000 = adb)
 - Shizuku API 13.1.0+ 要求:**minSdk ≥ 23 时必须启用 coreLibraryDesugaring**(已在 `app/build.gradle.kts` 配好)
+- **`UserServiceArgs` 必须调 `.processNameSuffix("service")`**,否则 `bindUserService` 抛 `NullPointerException: process name suffix must not be null`
+- `.version(...)` 用 APK 的 `lastUpdateTime`:每次重装都能让服务器销毁旧 UserService 并重启,避免加载旧代码(`VERSION_CODE` 开发期不变,服务不会重启)
+- Shizuku v13+ 支持 `UserService(Context)` 构造器(`createPackageContextAsUser` 的 Context);`ShellService` 用 `@JvmOverloads constructor(private val context: Context? = null)` 同时保留无参构造。旧版 Shizuku 拿不到 Context → 回读返回空串 → UI 显示 `—`
+- AIDL 第二个方法 `String[] getClipboardModes(in String[] packages, in int[] uids)`:服务内用 `AppOpsManager.unsafeCheckOpNoThrow` 一次 binder 调用批量读模式(128 个包约 80ms)
+  - **必须传 OPSTR 全名** `android:read_clipboard` / `android:write_clipboard`;传短名 `READ_CLIPBOARD` 会抛 `Unknown operation string`(appops CLI 的短名是回退到 `strDebugOpToOp` 才认的)
 
 ## 项目结构
 
 ```
-app/src/main/java/run/lomoalbert/droidshell/
-├── MainActivity.kt                  # Compose 入口,enableEdgeToEdge + 挂 MainScreen
+app/src/main/java/run/lomoalbert/clipguard/
+├── MainActivity.kt                  # Compose 入口,enableEdgeToEdge + by viewModels;onResume 时触发刷新
 ├── ui/
-│   ├── MainViewModel.kt             # 状态(应用列表/策略/Shizuku 状态)+ Shizuku 监听器生命周期
-│   ├── Theme.kt                     # DroidShellTheme:跟随系统深浅色选 Material3 配色
-│   └── MainScreen.kt                # 单页 UI:状态卡片、总开关、正则过滤(预设 Chip)+ 批量允许/取消、应用列表、应用规则按钮
+│   ├── MainViewModel.kt             # 状态(应用列表/策略/Shizuku 状态/实际状态回读)+ 监听器生命周期
+│   ├── Theme.kt                     # ClipGuardTheme:跟随系统深浅色选 Material3 配色
+│   └── MainScreen.kt                # 单页 UI:状态卡片、总开关、正则过滤(预设 Chip)+ 批量允许/取消、应用列表(右侧实际状态+待应用)、购物车角标(待生效数)与待生效清单弹窗、应用规则按钮
 ├── shizuku/
-│   ├── ShellService.kt              # UserService 实现(在 Shizuku 进程内执行 sh -c)
-│   └── ShizukuClient.kt             # 状态/授权/绑定 UserService/执行命令
+│   ├── ShellService.kt              # UserService 实现(exec 的 sh -c 执行 + getClipboardModes 批量读 appop 模式)
+│   └── ShizukuClient.kt             # 状态/授权/绑定 UserService/执行命令/批量回读模式
 ├── policy/
 │   ├── Policy.kt                    # 策略模型(enabled + whitelist)
 │   ├── PolicyStore.kt               # filesDir/policy.json 持久化
-│   ├── AppRepository.kt             # 枚举已安装应用 + 系统/受保护标记
-│   ├── ClipboardPolicy.kt           # 由策略生成 appops 脚本
-│   └── PolicyApplier.kt             # 加载→枚举→生成→执行→汇总(UI 与广播共用)
+│   ├── AppRepository.kt             # 枚举已安装应用 + 系统/受保护标记 + uid
+│   ├── ClipboardPolicy.kt           # 由策略生成 appops 脚本 + appop 模式解析辅助(isBlockedMode/parseClipboardModes/isClipboardBlocked)
+│   └── PolicyApplier.kt             # 加载→枚举→回读实际状态→仅对待生效应用生成脚本→执行→汇总(UI 与广播共用)
 └── receiver/
     └── PackageChangeReceiver.kt     # 包变更时重新下发白名单
 app/src/main/aidl/.../shizuku/IShellService.aidl
@@ -76,16 +81,28 @@ app/src/main/aidl/.../shizuku/IShellService.aidl
 
 ## 主题(踩过的坑)
 
-- Manifest 的 `Theme.DroidShell` 必须继承 `android:Theme.DeviceDefault.DayNight`(不能是 `DeviceDefault`,后者在原生 Android 上恒为**深色**窗口背景)
-- Compose 侧 `DroidShellTheme` 用 `isSystemInDarkTheme()` 选 `darkColorScheme()`/`lightColorScheme()`,并用 `Surface(color = colorScheme.background)` 铺底——两侧必须保持一致,否则出现"暗底黑字"对比度事故
+- Manifest 的 `Theme.ClipGuard` 必须继承 `android:Theme.DeviceDefault.DayNight`(不能是 `DeviceDefault`,后者在原生 Android 上恒为**深色**窗口背景)
+- Compose 侧 `ClipGuardTheme` 用 `isSystemInDarkTheme()` 选 `darkColorScheme()`/`lightColorScheme()`,并用 `Surface(color = colorScheme.background)` 铺底——两侧必须保持一致,否则出现"暗底黑字"对比度事故
 - `MainActivity` 调 `enableEdgeToEdge()`:targetSdk 35+ 强制 edge-to-edge,状态栏/导航栏图标明暗由系统随深浅色自动匹配
 - 验证方法:`adb shell cmd uimode night yes|no` 切换系统深浅色后截图对比(验证完记得恢复 `no`)
 
 ## 过滤与预设正则
 
-- `MainScreen.kt` 顶部 `PRESET_FILTERS` 常量存放预设正则 Chip(点选填入过滤框,再点取消);改预设直接改这个列表
+- `MainScreen.kt` 顶部 `PRESET_FILTERS` 常量存放预设正则 Chip(点选填入过滤框,再点取消);当前预设:`^com\.android\.`、`^com\.google\.`、`^android\.`(改预设直接改这个列表)
 - 过滤框按 Java 正则匹配 `packageName` **或** 应用 label;正则写错会显示「无效的正则表达式」
 - 有过滤条件时出现「匹配 N 个」+「全部允许/全部取消」按钮,调用 `MainViewModel.setManyInWhitelist()` 批量写白名单
+
+## 实际状态回读 / 待生效
+
+- 列表右侧显示的是**设备实际 appop 状态**(`允许`/`拦截`/`—`),不是勾选状态;期望状态(策略)与实际情况不一致时,该行额外显示「待应用」
+- 回读走 `IShellService.getClipboardModes`(UserService 内 `AppOpsManager.unsafeCheckOpNoThrow` 一次 binder 调用查完 128 个包,约 80ms)
+- 回读触发时机:
+  - 应用启动/回到前台:`MainActivity.onResume` → `MainViewModel.onScreenResumed()` → `reloadAppsAndStates()`(重载应用清单 + 回读状态)
+  - Shizuku 状态变为 Ready(绑定/授权成功)时
+  - 点「应用规则」完成后
+  - 状态行右侧「刷新状态」按钮手动触发
+- **购物车图标**(「应用规则」按钮左侧):角标显示待生效改动数(`pendingApps.size`),点击弹出「待生效改动」清单(显示每个应用 `允许 → 拦截` / `拦截 → 允许` 的方向)
+- **`PolicyApplier.apply` 只对待生效应用下发**:先用 `ShizukuClient.clipboardModes` 回读,筛出「期望 ≠ 实际」的包再生成脚本;回读失败或状态未知时回退为全量下发。验证过:1 个改动 → 日志「已下发 2 条 appops 命令(待生效应用 1 个,范围内共 128 个)」
 
 ## 构建与运行
 
@@ -96,7 +113,11 @@ app/src/main/aidl/.../shizuku/IShellService.aidl
 - **本机环境**:JDK 27(仅 java-27-openjdk)、Android SDK 位于 `~/Android/Sdk`(已装 platforms;android-35/36/37.2, build-tools 34/35/36)、Gradle 9.9.4(wrapper)
 - **网络**:本网络 GitHub 不可达,`gradle/wrapper/gradle-wrapper.properties` 的 `distributionUrl` 已指向腾讯镜像 `https://mirrors.cloud.tencent.com/gradle/gradle-9.9.4-bin.zip`;`dl.google.com` 与 `repo1.maven.org` 可直连,`settings.gradle.kts` 用 `google()` + `mavenCentral()` 即可
 - `local.properties`(已 gitignore)含 `sdk.dir=/home/lomoalbert/Android/Sdk`
-- **尚未在真机验证**:本机无已连接设备。首个验证重点是:UserService 绑定、`ShellService.exec` 中 `ProcessBuilder("sh", "-c", ...)` 是否正常、`appops set` 生效及用 `appops get <pkg> READ_CLIPBOARD` 回读
+- **已真机验证**(Pixel 10a,Android 17 / API 37,Shizuku 13.6.0,ADB shell 模式):UserService 绑定、`appops set` 生效、状态回读与设备一致、仅对 1 个待生效应用下发 2 条命令
+- adb 调试小贴士:
+  - 锁屏/息屏时 `adb shell input keyevent KEYCODE_WAKEUP` + `adb shell wm dismiss-keyguard` 可解锁
+  - 截图用 `adb shell screencap -p /sdcard/shot.png` 再 `adb pull`;直接 `adb exec-out screencap` 在有通知/锁屏时可能拿到黑图
+  - `adb shell input tap X Y` 的坐标是设备像素(截图若被缩放需换算)
 
 ## 版本与 AGP 9 注意事项
 

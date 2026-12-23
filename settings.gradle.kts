@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "droidshell"
+rootProject.name = "clipguard"
 include(":app")

@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- DeviceDefault.DayNight 跟随系统日夜模式决定窗口背景;
-         Compose 侧 DroidShellTheme 必须用 isSystemInDarkTheme() 选对应的
+         Compose 侧 ClipGuardTheme 必须用 isSystemInDarkTheme() 选对应的
          Material3 配色,两者保持一致才不会出现"暗底黑字" -->
-    <style name="Theme.DroidShell" parent="android:Theme.DeviceDefault.DayNight">
+    <style name="Theme.ClipGuard" parent="android:Theme.DeviceDefault.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
     </style>
