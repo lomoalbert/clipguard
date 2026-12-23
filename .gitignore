@@ -8,3 +8,7 @@ build
 .externalNativeBuild
 .cxx
 local.properties
+
+# release 签名材料(绝不提交)
+keystore.properties
+keystore/

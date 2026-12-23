@@ -4,6 +4,12 @@
 
 ![界面截图](docs/screenshot.png)
 
+## 下载
+
+到 [Releases](https://github.com/lomoalbert/clipguard/releases/latest) 页面下载最新 `app-release.apk` 安装。
+
+> 如果之前装过 debug 版（签名不同），需要先卸载再安装 release 版。
+
 ## 功能
 
 - **白名单管理**：名单外的应用被静默拦截剪贴板读写，名单内的应用保持系统默认（允许）
@@ -49,12 +55,15 @@ return appOpsResult == AppOpsManager.MODE_ALLOWED;
 ## 构建
 
 ```bash
-./gradlew :app:assembleDebug   # 产物在 app/build/outputs/apk/debug/
+./gradlew :app:assembleDebug     # 产物在 app/build/outputs/apk/debug/
+./gradlew :app:assembleRelease   # release 产物在 app/build/outputs/apk/release/app-release.apk
 ```
 
 - 工具链：JDK 17+、Android SDK `platforms;android-37.2`（`compileSdk = 37` + `compileSdkMinor = 2`）
 - Gradle 9.9.4 / AGP 9.5.3 / Kotlin 2.5.0 / Compose BOM 2026.12.00
 - `gradle/wrapper/gradle-wrapper.properties` 的 `distributionUrl` 指向腾讯镜像（国内网络）；海外可改回 `https://services.gradle.org/distributions/gradle-9.9.4-bin.zip`
+- release 构建启用 R8（`isMinifyEnabled` + `isShrinkResources`），`app/proguard-rules.pro` 保留 Shizuku UserService 与 AIDL 类
+- release 签名从项目根目录的 `keystore.properties` 读取（`storeFile` / `storePassword` / `keyAlias` / `keyPassword`），该文件与 `keystore/` 目录已 `.gitignore`，不入库；没有 `keystore.properties` 时 release 产物为未签名 APK
 
 ## 注意事项
 
