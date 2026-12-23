@@ -44,9 +44,10 @@
 
 ```
 app/src/main/java/run/lomoalbert/droidshell/
-├── MainActivity.kt                  # Compose 入口,挂 MainScreen
+├── MainActivity.kt                  # Compose 入口,enableEdgeToEdge + 挂 MainScreen
 ├── ui/
 │   ├── MainViewModel.kt             # 状态(应用列表/策略/Shizuku 状态)+ Shizuku 监听器生命周期
+│   ├── Theme.kt                     # DroidShellTheme:跟随系统深浅色选 Material3 配色
 │   └── MainScreen.kt                # 单页 UI:状态卡片、总开关、搜索、应用列表、应用规则按钮
 ├── shizuku/
 │   ├── ShellService.kt              # UserService 实现(在 Shizuku 进程内执行 sh -c)
@@ -72,6 +73,13 @@ app/src/main/aidl/.../shizuku/IShellService.aidl
   - 所有提供 `android.view.InputMethod` / `android.service.autofill.AutofillService` / `android.view.contentcapture.ContentCaptureService` 服务的应用(含用户安装的第三方输入法)
 - 策略持久化:`filesDir/policy.json`,格式 `{"version":1,"enabled":true,"whitelist":[...]}`;损坏时回退默认策略
 - Manifest 声明 `QUERY_ALL_PACKAGES`(枚举全部应用供白名单 UI 使用;侧载工具可接受,上架 Google Play 需重新评估)
+
+## 主题(踩过的坑)
+
+- Manifest 的 `Theme.DroidShell` 必须继承 `android:Theme.DeviceDefault.DayNight`(不能是 `DeviceDefault`,后者在原生 Android 上恒为**深色**窗口背景)
+- Compose 侧 `DroidShellTheme` 用 `isSystemInDarkTheme()` 选 `darkColorScheme()`/`lightColorScheme()`,并用 `Surface(color = colorScheme.background)` 铺底——两侧必须保持一致,否则出现"暗底黑字"对比度事故
+- `MainActivity` 调 `enableEdgeToEdge()`:targetSdk 35+ 强制 edge-to-edge,状态栏/导航栏图标明暗由系统随深浅色自动匹配
+- 验证方法:`adb shell cmd uimode night yes|no` 切换系统深浅色后截图对比(验证完记得恢复 `no`)
 
 ## 构建与运行
 

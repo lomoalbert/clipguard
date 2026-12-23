@@ -15,6 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,63 +52,68 @@ fun MainScreen(viewModel: MainViewModel) {
         }
     }
 
-    MaterialTheme {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .systemBarsPadding()
-                .padding(16.dp),
+    DroidShellTheme {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
         ) {
-            Text(
-                "DroidShell · 剪贴板权限白名单",
-                style = MaterialTheme.typography.headlineSmall,
-            )
-            Spacer(Modifier.height(12.dp))
-
-            ShizukuStatusRow(shizukuState, viewModel::requestShizukuPermission)
-            Spacer(Modifier.height(12.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("启用白名单", modifier = Modifier.weight(1f))
-                Switch(checked = policy.enabled, onCheckedChange = viewModel::setEnabled)
-            }
-            Text(
-                "启用后,名单外的用户应用将被静默拦截剪贴板读写;" +
-                    "系统应用、输入法、自动填充与本应用永不拦截。",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(12.dp))
-
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("搜索应用") },
-            )
-            Spacer(Modifier.height(8.dp))
-
-            LazyColumn(modifier = Modifier.weight(1f)) {
-                items(visibleApps, key = { it.packageName }) { app ->
-                    AppRow(
-                        app = app,
-                        checked = app.packageName in policy.whitelist,
-                        onCheckedChange = { viewModel.setInWhitelist(app.packageName, it) },
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = viewModel::applyPolicy,
-                enabled = !applying && shizukuState is ShizukuState.Ready,
-                modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+                    .padding(16.dp),
             ) {
-                Text(if (applying) "正在应用…" else "应用规则")
-            }
-            log?.let {
+                Text(
+                    "DroidShell · 剪贴板权限白名单",
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Spacer(Modifier.height(12.dp))
+
+                ShizukuStatusRow(shizukuState, viewModel::requestShizukuPermission)
+                Spacer(Modifier.height(12.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("启用白名单", modifier = Modifier.weight(1f))
+                    Switch(checked = policy.enabled, onCheckedChange = viewModel::setEnabled)
+                }
+                Text(
+                    "启用后,名单外的用户应用将被静默拦截剪贴板读写;" +
+                        "系统应用、输入法、自动填充与本应用永不拦截。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("搜索应用") },
+                )
                 Spacer(Modifier.height(8.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall)
+
+                LazyColumn(modifier = Modifier.weight(1f)) {
+                    items(visibleApps, key = { it.packageName }) { app ->
+                        AppRow(
+                            app = app,
+                            checked = app.packageName in policy.whitelist,
+                            onCheckedChange = { viewModel.setInWhitelist(app.packageName, it) },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = viewModel::applyPolicy,
+                    enabled = !applying && shizukuState is ShizukuState.Ready,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (applying) "正在应用…" else "应用规则")
+                }
+                log?.let {
+                    Spacer(Modifier.height(8.dp))
+                    Text(it, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }
