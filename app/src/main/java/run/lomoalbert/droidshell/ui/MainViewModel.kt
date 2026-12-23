@@ -79,6 +79,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         store.save(_policy.value)
     }
 
+    /** 批量设置白名单(供“全部允许/全部取消”使用) */
+    fun setManyInWhitelist(packageNames: Collection<String>, allowed: Boolean) {
+        if (packageNames.isEmpty()) return
+        val current = _policy.value.whitelist
+        _policy.value = _policy.value.copy(
+            whitelist = if (allowed) current + packageNames else current - packageNames.toSet(),
+        )
+        store.save(_policy.value)
+    }
+
     fun applyPolicy() {
         if (_applying.value) return
         _applying.value = true

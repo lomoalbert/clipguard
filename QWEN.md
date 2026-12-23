@@ -48,7 +48,7 @@ app/src/main/java/run/lomoalbert/droidshell/
 ├── ui/
 │   ├── MainViewModel.kt             # 状态(应用列表/策略/Shizuku 状态)+ Shizuku 监听器生命周期
 │   ├── Theme.kt                     # DroidShellTheme:跟随系统深浅色选 Material3 配色
-│   └── MainScreen.kt                # 单页 UI:状态卡片、总开关、搜索、应用列表、应用规则按钮
+│   └── MainScreen.kt                # 单页 UI:状态卡片、总开关、正则过滤(预设 Chip)+ 批量允许/取消、应用列表、应用规则按钮
 ├── shizuku/
 │   ├── ShellService.kt              # UserService 实现(在 Shizuku 进程内执行 sh -c)
 │   └── ShizukuClient.kt             # 状态/授权/绑定 UserService/执行命令
@@ -80,6 +80,12 @@ app/src/main/aidl/.../shizuku/IShellService.aidl
 - Compose 侧 `DroidShellTheme` 用 `isSystemInDarkTheme()` 选 `darkColorScheme()`/`lightColorScheme()`,并用 `Surface(color = colorScheme.background)` 铺底——两侧必须保持一致,否则出现"暗底黑字"对比度事故
 - `MainActivity` 调 `enableEdgeToEdge()`:targetSdk 35+ 强制 edge-to-edge,状态栏/导航栏图标明暗由系统随深浅色自动匹配
 - 验证方法:`adb shell cmd uimode night yes|no` 切换系统深浅色后截图对比(验证完记得恢复 `no`)
+
+## 过滤与预设正则
+
+- `MainScreen.kt` 顶部 `PRESET_FILTERS` 常量存放预设正则 Chip(点选填入过滤框,再点取消);改预设直接改这个列表
+- 过滤框按 Java 正则匹配 `packageName` **或** 应用 label;正则写错会显示「无效的正则表达式」
+- 有过滤条件时出现「匹配 N 个」+「全部允许/全部取消」按钮,调用 `MainViewModel.setManyInWhitelist()` 批量写白名单
 
 ## 构建与运行
 

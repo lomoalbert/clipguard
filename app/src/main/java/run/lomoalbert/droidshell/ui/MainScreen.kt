@@ -1,6 +1,8 @@
 package run.lomoalbert.droidshell.ui
 
 // TODO: 界面文案目前硬编码为中文,后续迁移到 res/values*/strings.xml 以支持 i18n
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,18 +13,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +38,16 @@ import androidx.compose.ui.unit.dp
 import run.lomoalbert.droidshell.policy.AppEntry
 import run.lomoalbert.droidshell.shizuku.ShizukuState
 
+/** 预设的包名正则过滤:点选 Chip 填入过滤框,配合「全部允许/全部取消」快速批量勾选 */
+private val PRESET_FILTERS = listOf(
+    "^com\\.android\\.",
+    "^com\\.google\\.",
+    "^android\\.",
+    "^android$",
+    "^org\\.telegram\\.",
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(viewModel: MainViewModel) {
     val apps by viewModel.apps.collectAsState()
@@ -38,16 +55,21 @@ fun MainScreen(viewModel: MainViewModel) {
     val shizukuState by viewModel.shizukuState.collectAsState()
     val applying by viewModel.applying.collectAsState()
     val log by viewModel.log.collectAsState()
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+
+    val filterRegex = remember(query) {
+        query.takeIf { it.isNotBlank() }?.let { runCatching { Regex(it) }.getOrNull() }
+    }
+    val filterInvalid = query.isNotBlank() && filterRegex == null
 
     val inScopeApps = remember(apps) { apps.filter { it.inScope } }
-    val visibleApps = remember(inScopeApps, query) {
-        if (query.isBlank()) {
-            inScopeApps
-        } else {
-            inScopeApps.filter {
-                it.label.contains(query, ignoreCase = true) ||
-                    it.packageName.contains(query, ignoreCase = true)
+    val visibleApps = remember(inScopeApps, query, filterRegex) {
+        when {
+            query.isBlank() -> inScopeApps
+            filterRegex == null -> emptyList()
+            else -> inScopeApps.filter {
+                filterRegex.containsMatchIn(it.packageName) ||
+                    filterRegex.containsMatchIn(it.label)
             }
         }
     }
@@ -88,8 +110,64 @@ fun MainScreen(viewModel: MainViewModel) {
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("搜索应用") },
+                    label = { Text("正则过滤(包名/应用名)") },
+                    isError = filterInvalid,
+                    supportingText = if (filterInvalid) {
+                        { Text("无效的正则表达式") }
+                    } else {
+                        null
+                    },
                 )
+                Spacer(Modifier.height(4.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (preset in PRESET_FILTERS) {
+                        FilterChip(
+                            selected = query == preset,
+                            onClick = { query = if (query == preset) "" else preset },
+                            label = { Text(preset) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+
+                if (query.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "匹配 ${visibleApps.size} 个",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        TextButton(
+                            onClick = {
+                                viewModel.setManyInWhitelist(
+                                    visibleApps.map { it.packageName },
+                                    allowed = true,
+                                )
+                            },
+                            enabled = visibleApps.isNotEmpty(),
+                        ) { Text("全部允许") }
+                        TextButton(
+                            onClick = {
+                                viewModel.setManyInWhitelist(
+                                    visibleApps.map { it.packageName },
+                                    allowed = false,
+                                )
+                            },
+                            enabled = visibleApps.isNotEmpty(),
+                        ) { Text("全部取消") }
+                    }
+                } else {
+                    Text(
+                        "共 ${visibleApps.size} 个应用",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
 
                 LazyColumn(modifier = Modifier.weight(1f)) {
