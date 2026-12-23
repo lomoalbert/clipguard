@@ -35,7 +35,7 @@ class ShellService @JvmOverloads constructor(
     }
 
     /**
-     * 批量读取剪贴板 appop 模式(READ_CLIPBOARD / WRITE_CLIPBOARD)。
+     * 批量读取剪贴板读取 appop 模式(READ_CLIPBOARD)。
      *
      * 走 AppOpsManager.unsafeCheckOpNoThrow 的 binder 调用,一次调用查完全部包;
      * 对比逐包 spawn `appops get` 进程(128 个包约 10~20 秒)快几个数量级。
@@ -49,9 +49,7 @@ class ShellService @JvmOverloads constructor(
         return Array(packages.size) { i ->
             try {
                 val uid = uids.getOrElse(i) { -1 }
-                val read = appOps.unsafeCheckOpNoThrow(OP_READ, uid, packages[i])
-                val write = appOps.unsafeCheckOpNoThrow(OP_WRITE, uid, packages[i])
-                "$read,$write"
+                appOps.unsafeCheckOpNoThrow(OP_READ, uid, packages[i]).toString()
             } catch (e: Exception) {
                 Log.w(TAG, "getClipboardModes failed: ${packages[i]}", e)
                 ""
@@ -71,6 +69,5 @@ class ShellService @JvmOverloads constructor(
         // unsafeCheckOpNoThrow 走 AppOpsManager.strOpToOp,只认 OPSTR_* 全名
         // (CLI 的 READ_CLIPBOARD 短名是 strDebugOpToOp 回退才识别的)
         const val OP_READ = "android:read_clipboard"
-        const val OP_WRITE = "android:write_clipboard"
     }
 }

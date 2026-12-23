@@ -31,18 +31,17 @@ object PolicyApplier {
             inScope
         } else {
             inScope.filterIndexed { index, app ->
-                val parsed = ClipboardPolicy.parseClipboardModes(
+                val readMode = ClipboardPolicy.parseReadMode(
                     modes.getOrNull(index).orEmpty(),
                 )
-                if (parsed == null) {
+                if (readMode == null) {
                     true // 状态未知 → 保守下发
                 } else {
                     val desiredBlocked = policy.enabled && app.packageName !in policy.whitelist
-                    ClipboardPolicy.isClipboardBlocked(parsed.first, parsed.second) != desiredBlocked
+                    ClipboardPolicy.isClipboardBlocked(readMode) != desiredBlocked
                 }
             }
         }
-        if (targets.isEmpty()) return "没有待生效的改动"
 
         val script = ClipboardPolicy.buildScript(policy, targets)
         if (script.isBlank()) return "没有待生效的改动"

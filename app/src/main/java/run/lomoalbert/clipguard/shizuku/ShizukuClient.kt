@@ -110,8 +110,8 @@ class ShizukuClient(private val context: Context) {
     }
 
     /**
-     * 批量读取剪贴板 appop 模式:返回与输入等长的数组,
-     * 元素为 "<readMode>,<writeMode>"(AppOpsManager.MODE_* 整数值,失败为 "")。
+     * 批量读取剪贴板读取 appop 模式:返回与输入等长的数组,
+     * 元素为 "<readMode>"(AppOpsManager.MODE_* 整数值,失败为 "")。
      * Shizuku 服务未就绪/绑定失败返回 null。
      */
     suspend fun clipboardModes(packages: List<String>, uids: List<Int>): Array<String>? {

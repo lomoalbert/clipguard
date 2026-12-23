@@ -23,10 +23,10 @@ import run.lomoalbert.clipguard.shizuku.ShizukuState
 
 /** 应用在设备上的实际剪贴板权限状态(从 appops 回读) */
 enum class ActualClipboardState {
-    /** 读/写 appop 均未拦截(allow/default) */
+    /** 读 appop 未拦截(allow/default) */
     ALLOWED,
 
-    /** 读或写 appop 为 ignore/error */
+    /** 读 appop 为 ignore/error */
     BLOCKED,
 
     /** 未能查询(Shizuku 未就绪/旧版本不支持 Context 构造) */
@@ -157,12 +157,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ) ?: return@launch
             val result = HashMap<String, ActualClipboardState>(apps.size)
             apps.forEachIndexed { index, app ->
-                val parsed = ClipboardPolicy.parseClipboardModes(
+                val readMode = ClipboardPolicy.parseReadMode(
                     modes.getOrNull(index).orEmpty(),
                 )
                 result[app.packageName] = when {
-                    parsed == null -> ActualClipboardState.UNKNOWN
-                    ClipboardPolicy.isClipboardBlocked(parsed.first, parsed.second) ->
+                    readMode == null -> ActualClipboardState.UNKNOWN
+                    ClipboardPolicy.isClipboardBlocked(readMode) ->
                         ActualClipboardState.BLOCKED
 
                     else -> ActualClipboardState.ALLOWED
